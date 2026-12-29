@@ -1,6 +1,10 @@
 (function () {
   'use strict';
-  var COLORS = ['#b3362f', '#2464a8', '#2e7d46', '#7a3f9d', '#b8741a', '#1d7f86'];
+  var COLORS = ['#d0433a', '#2b74c4', '#2f9455', '#8b47b5', '#cf8417', '#17939c'];
+  var DARK = ['#6e1c1c', '#12386a', '#134a28', '#44205f', '#6e4006', '#08494f'];
+  var NAMEKEY = 'compteurpv-noms';
+  var names = loadNames();
+  var diceTimer = null;
   var LAYOUTS = [['tb', 'Haut / bas'], ['lr', 'Gauche / droite'], ['around', 'Tour de table'], ['same', 'Même sens']];
   var KEY = 'compteurpv1';
   var board = document.getElementById('board');
@@ -23,6 +27,23 @@
   }
   function save() {
     try { window.localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  }
+
+  function loadNames() {
+    try {
+      var a = JSON.parse(window.localStorage.getItem(NAMEKEY));
+      if (a && a.length === 6) { return a; }
+    } catch (e) {}
+    return ['', '', '', '', '', ''];
+  }
+  function saveNames() {
+    try { window.localStorage.setItem(NAMEKEY, JSON.stringify(names)); } catch (e) {}
+  }
+  function nm(i) { return names[i] || 'Joueur ' + (i + 1); }
+  function initial(i) { return names[i] ? names[i].charAt(0).toUpperCase() : String(i + 1); }
+  function gradient(node, i) {
+    node.style.background = COLORS[i];
+    node.style.backgroundImage = '-webkit-linear-gradient(315deg, ' + COLORS[i] + ' 0%, ' + DARK[i] + ' 100%)';
   }
 
   function el(tag, cls, text, parent) {
@@ -137,20 +158,31 @@
     timers[i] = setTimeout(function () { delete deltas[i]; var e = document.getElementById('d' + i); if (e) { e.textContent = ''; } }, 2500);
     save();
     refresh(i);
+    flash(i, d);
+  }
+  function flash(i, d) {
+    var f = document.getElementById('f' + i);
+    f.className = 'flash';
+    f.offsetWidth; /* relance l'animation */
+    f.className = 'flash ' + (d > 0 ? 'gain' : 'loss');
   }
   function refresh(i) {
     var p = S.players[i], d = deltas[i] || 0;
     document.getElementById('l' + i).textContent = p.life;
     document.getElementById('d' + i).textContent = d ? (d > 0 ? '+' : '') + d : '';
-    var tags = [];
-    if (p.poison) { tags.push('☠ Poison ' + p.poison); }
-    if (p.energy) { tags.push('Énergie ' + p.energy); }
-    if (p.xp) { tags.push('XP ' + p.xp); }
-    if (p.tax) { tags.push('Taxe +' + p.tax); }
-    if (S.commander) {
-      for (var j = 0; j < S.n; j++) { if (p.cmd[j]) { tags.push('Cmd J' + (j + 1) + ' : ' + p.cmd[j]); } }
+    var box = document.getElementById('t' + i);
+    box.innerHTML = '';
+    function chip(icon, value, danger) {
+      var c = el('span', 'chip' + (danger ? ' danger' : ''), null, box);
+      el('em', '', icon, c); el('span', '', value, c);
     }
-    document.getElementById('t' + i).textContent = tags.join('   ');
+    if (p.poison) { chip('☠', p.poison, p.poison >= 7); }
+    if (p.energy) { chip('⚡', p.energy); }
+    if (p.xp) { chip('★', p.xp); }
+    if (p.tax) { chip('Taxe', '+' + p.tax); }
+    if (S.commander) {
+      for (var j = 0; j < S.n; j++) { if (p.cmd[j]) { chip('⚔ ' + initial(j), p.cmd[j], p.cmd[j] >= 15); } }
+    }
     document.getElementById('k' + i).style.display = status(p) ? 'block' : 'none';
   }
 
@@ -182,24 +214,24 @@
     sheet.style.width = w + 'px'; sheet.style.height = h + 'px';
     sheet.style.left = (W - w) / 2 + 'px'; sheet.style.top = (H - h) / 2 + 'px';
     sheet.style.webkitTransform = sheet.style.transform = 'rotate(' + rot + 'deg)';
-    el('h3', '', 'Joueur ' + (i + 1), sheet).style.color = COLORS[i];
+    el('h3', '', nm(i), sheet).style.color = COLORS[i];
     var grid = el('div', 'grid', null, sheet);
     var foot = el('div', '', null, sheet);
     button(foot, 'Fermer', closeCounters, 'sel');
     function simple(label, key, mult) {
       counterRow(grid, i, label, function () { return p[key]; }, function (d) { p[key] += d * (mult || 1); });
     }
-    simple('Poison', 'poison');
+    simple('☠ Poison', 'poison');
     if (S.commander) {
       for (var j = 0; j < S.n; j++) {
         if (j !== i) { commanderRow(j); }
       }
       simple('Taxe commandant', 'tax', 2);
     }
-    simple('Énergie', 'energy');
-    simple('Expérience', 'xp');
+    simple('⚡ Énergie', 'energy');
+    simple('★ Expérience', 'xp');
     function commanderRow(j) {
-      counterRow(grid, i, 'Dégâts cmdt J' + (j + 1), function () { return p.cmd[j]; }, function (d) {
+      counterRow(grid, i, '⚔ de ' + nm(j), function () { return p.cmd[j]; }, function (d) {
         p.cmd[j] += d;
         p.life -= d; /* les dégâts de commandant retirent aussi des PV */
       });
@@ -215,7 +247,7 @@
     var cell = el('div', 'cell', null, board);
     cell.style.left = r.x + 'px'; cell.style.top = r.y + 'px';
     cell.style.width = r.w + 'px'; cell.style.height = r.h + 'px';
-    cell.style.background = COLORS[i];
+    gradient(cell, i);
     var turned = r.r === 90 || r.r === 270;
     var w = (turned ? r.h : r.w) - 6, h = (turned ? r.w : r.h) - 6;
     var inner = el('div', 'inner', null, cell);
@@ -223,18 +255,19 @@
     inner.style.left = (r.w - 6 - w) / 2 + 'px'; inner.style.top = (r.h - 6 - h) / 2 + 'px';
     inner.style.webkitTransform = inner.style.transform = 'rotate(' + r.r + 'deg)';
 
+    el('div', 'flash', null, inner).id = 'f' + i;
     var minus = el('div', 'zone minus', null, inner); el('span', '', '−', minus);
     var plus = el('div', 'zone plus', null, inner); el('span', '', '+', plus);
     press(minus, function () { changeLife(i, -1); }, function () { changeLife(i, -10); });
     press(plus, function () { changeLife(i, 1); }, function () { changeLife(i, 10); });
 
-    el('div', 'name', 'Joueur ' + (i + 1) + (S.first === i ? '  ★ commence' : ''), inner);
+    el('div', 'name', (S.first === i ? '♛ ' : '') + nm(i), inner);
     el('div', 'delta', '', inner).id = 'd' + i;
-    var size = Math.floor(Math.min(h * 0.42, w * 0.3));
+    var size = Math.floor(Math.min(h * (h < 320 ? 0.36 : 0.42), w * 0.3));
     var life = el('div', 'life', '', inner);
-    life.id = 'l' + i; life.style.fontSize = size + 'px'; life.style.marginTop = -size / 2 + 'px';
+    life.id = 'l' + i; life.style.fontSize = size + 'px'; life.style.marginTop = -size / 2 - (h < 320 ? 8 : 0) + 'px';
     el('div', 'tags', '', inner).id = 't' + i;
-    el('div', 'ko', 'K.O.', inner).id = 'k' + i;
+    el('div', 'ko', '☠ K.O.', inner).id = 'k' + i;
     button(inner, 'Compteurs', function () { counters(i, r.r); }, 'more');
     refresh(i);
   }
@@ -265,6 +298,8 @@
     show(function (m) {
       button(m, 'Reprendre la partie', close, 'sel');
       choices(m, 'Joueurs', [[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], 'n');
+      var fields = el('div', 'names', null, m);
+      for (var k = 0; k < draft.n; k++) { nameField(fields, k); }
       choices(m, 'Mode', [[false, 'Standard'], [true, 'Commander']], 'commander');
       var box = choices(m, 'Points de vie de départ', [[20, '20'], [25, '25'], [30, '30'], [40, '40']], 'start');
       button(box, [20, 25, 30, 40].indexOf(draft.start) < 0 ? 'Autre : ' + draft.start : 'Autre', function () {
@@ -280,10 +315,10 @@
       }, 'sel');
       el('h2', '', 'Outils', m);
       var tools = el('div', '', null, m);
-      button(tools, 'Premier joueur', pickFirst);
-      button(tools, 'Dé 6', function () { roll('Dé 6', 6); });
-      button(tools, 'Dé 20', function () { roll('Dé 20', 20); });
-      button(tools, 'Pile ou face', function () { result('Pile ou face', Math.random() < 0.5 ? 'Pile' : 'Face'); });
+      button(tools, '♛ Premier joueur', pickFirst);
+      button(tools, '⚅ Dé 6', rollD6);
+      button(tools, '⬢ Dé 20', rollD20);
+      button(tools, '◎ Pile ou face', flipCoin);
       button(tools, 'Historique', history);
       button(tools, 'Annuler la dernière action', function () {
         if (!undo.length) { return; }
@@ -292,26 +327,112 @@
     });
     modal.scrollTop = y;
   }
-  function result(title, value) {
+  function nameField(parent, k) {
+    var input = el('input', '', null, parent);
+    input.type = 'text';
+    input.maxLength = 14;
+    input.placeholder = 'Joueur ' + (k + 1);
+    input.value = names[k];
+    input.style.borderColor = COLORS[k];
+    input.setAttribute('autocorrect', 'off');
+    input.addEventListener('input', function () { names[k] = input.value.replace(/^\s+|\s+$/g, ''); saveNames(); }, false);
+    input.addEventListener('blur', function () { window.scrollTo(0, 0); }, false);
+  }
+  /* ---------- Dés et pièce animés ---------- */
+  var PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  /* rotation finale qui amène chaque face vers l'écran : avant, droite, arrière, gauche, dessus, dessous */
+  var REST = [[0, 0], [0, -90], [0, -180], [0, 90], [-90, 0], [90, 0]];
+  function transform(node, v) { node.style.webkitTransform = node.style.transform = v; }
+  function cube(parent, fill) {
+    var scene = el('div', 'scene', null, parent);
+    var drop = el('div', 'drop', null, scene);
+    var c = el('div', 'cube', null, drop);
+    for (var f = 0; f < 6; f++) { fill(el('div', 'face f' + f, null, c), f); }
+    return c;
+  }
+  function throwCube(c, face, done) {
+    transform(c, 'rotateX(-25deg) rotateY(35deg)');
+    c.offsetWidth;
+    setTimeout(function () {
+      transform(c, 'rotateX(' + (1080 + REST[face][0]) + 'deg) rotateY(' + (1440 + REST[face][1]) + 'deg)');
+    }, 60);
+    diceTimer = setTimeout(done, 1900);
+  }
+  function screen(title, build) {
+    clearTimeout(diceTimer);
     show(function (m) {
       el('h2', '', title, m);
-      el('div', 'big', value, m);
-      button(m, 'Retour à la partie', close, 'sel');
+      var stage = el('div', '', null, m);
+      var out = el('div', 'outcome', '\u00a0', m);
+      var bar = el('div', '', null, m);
+      build(stage, out, bar);
+      button(bar, 'Retour à la partie', function () { clearTimeout(diceTimer); close(); });
     });
   }
-  function roll(title, faces) { result(title, 1 + Math.floor(Math.random() * faces)); }
-  function pickFirst() {
-    var winner = Math.floor(Math.random() * S.n), k = 0, total = S.n * 3 + winner;
-    show(function (m) {
-      el('h2', '', 'Qui commence ?', m);
-      var big = el('div', 'big', '', m);
+  function rollD6() {
+    var v = 1 + Math.floor(Math.random() * 6);
+    screen('Dé à 6 faces', function (stage, out, bar) {
+      var c = cube(stage, function (face, f) {
+        for (var k = 0; k < 9; k++) { el('u', PIPS[f + 1].indexOf(k) >= 0 ? 'pip' : '', null, face); }
+      });
+      throwCube(c, v - 1, function () { out.textContent = v; });
+      button(bar, 'Relancer', rollD6, 'sel');
+    });
+  }
+  function rollD20() {
+    var v = 1 + Math.floor(Math.random() * 20), k = 0;
+    screen('Dé à 20 faces', function (stage, out, bar) {
+      var d = el('div', 'd20', null, stage);
+      d.innerHTML = '<svg viewBox="0 0 100 100" width="240" height="240"><polygon points="50,2 93,27 93,73 50,98 7,73 7,27" fill="#8b47b5" stroke="#fff" stroke-width="2"/><path d="M50 2L22 70H78ZM7 27L22 70L7 73M93 27L78 70L93 73M22 70L50 98L78 70" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1.5"/></svg>';
+      var num = el('b', '', '?', d);
       (function spin() {
-        big.textContent = 'Joueur ' + (k % S.n + 1);
-        big.style.color = COLORS[k % S.n];
-        if (k++ < total) { setTimeout(spin, 60 + k * 8); return; }
-        S.first = winner; save();
-        button(m, 'C’est parti', close, 'sel');
+        if (k < 18) {
+          num.textContent = 1 + Math.floor(Math.random() * 20);
+          transform(d, 'rotate(' + (k * 80) + 'deg)');
+          transform(num, 'rotate(' + (-k * 80) + 'deg)');
+          k++;
+          diceTimer = setTimeout(spin, 50 + k * 7);
+          return;
+        }
+        num.textContent = v; transform(d, 'rotate(0deg)'); transform(num, 'rotate(0deg)');
+        out.textContent = v === 20 ? 'Critique !' : (v === 1 ? 'Aïe…' : '\u00a0');
       }());
+      button(bar, 'Relancer', rollD20, 'sel');
+    });
+  }
+  function flipCoin() {
+    var heads = Math.random() < 0.5;
+    screen('Pile ou face', function (stage, out, bar) {
+      var coin = el('div', 'coin', '?', stage), k = 0, total = heads ? 16 : 17;
+      (function spin() {
+        coin.textContent = k % 2 ? 'P' : 'F';
+        transform(coin, 'scaleY(1)');
+        if (k++ < total) {
+          diceTimer = setTimeout(function () { transform(coin, 'scaleY(.08)'); diceTimer = setTimeout(spin, 75); }, 75);
+          return;
+        }
+        coin.textContent = heads ? 'F' : 'P';
+        out.textContent = heads ? 'Face' : 'Pile';
+      }());
+      button(bar, 'Relancer', flipCoin, 'sel');
+    });
+  }
+  function pickFirst() {
+    var winner = Math.floor(Math.random() * S.n);
+    screen('Qui commence ?', function (stage, out, bar) {
+      /* chaque face porte un joueur ; la face gagnante est la n° winner */
+      var c = cube(stage, function (face, f) {
+        var i = f % S.n;
+        face.className += ' letter';
+        face.style.background = COLORS[i];
+        face.textContent = initial(i);
+      });
+      throwCube(c, winner, function () {
+        S.first = winner; save();
+        out.textContent = nm(winner) + ' commence !';
+        out.style.color = COLORS[winner];
+      });
+      button(bar, 'Relancer', pickFirst, 'sel');
     });
   }
   function history() {
@@ -320,7 +441,7 @@
       el('h2', '', 'Historique (le plus récent en haut)', m);
       for (var k = S.log.length - 1; k >= 0; k--) {
         var e = S.log[k];
-        el('div', 'log', 'Joueur ' + (e.i + 1) + ' · ' + e.w + ' ' + (e.d > 0 ? '+' : '') + e.d, m);
+        el('div', 'log', nm(e.i) + ' · ' + e.w + ' ' + (e.d > 0 ? '+' : '') + e.d, m);
       }
     });
   }
